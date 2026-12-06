@@ -8,8 +8,28 @@
 2. 阶梯读数
 3. 阶调曝光反查
 4. 印样交接
+5. 留样册（蓝晒原样借展与裁半记账）
 
 核心数据包括 阶梯时间档、亮中暗三部密度、共同曝光窗口。
+
+## 留样册 · 蓝晒原样
+
+留样册中只剩一张四角有斑的蓝晒原样（`CY-72-YS-01`，四角斑 TL/TR/BL/BR 齐全，纸纹只在实物上、扫描件看不出纸纹）。`/retention` 页面把这段留样规则落成可操作的台账：
+
+- **方案裁定**：可在「整张借出」与「裁半各留一份」之间定案。整张可四角同框比对；竖裁后左半见左上/左下、右半见右上/右下，横裁后上半见 TL/TR、下半见 BL/BR。裁半预览与裁定记录逐侧写清「还能查什么 / 查不了什么」，并说明纸纹复核只认实物。
+- **裁半记账**：裁开不可逆，生成一张裁单与两个半张记录，各有独立编号、角斑范围、角色（图房留存份 / 借展外借份）与去向；两条记录都带同一母样编号。外借侧自动挂一笔待发占用单，留存侧可登记纸纹调阅。
+- **并发领样**：两人同时提交时，引擎以「同一标的至多一笔有效占用」的同步守卫受理，先到者兑现，后到者收到 `TARGET_OCCUPIED` 冲突回执；同一 `requestKey` 幂等返回。
+- **中断恢复与幂等发件**：发件中断只登记事件与错误，订单停在 `reserved`、占用不释放；刷新/重开页面时 `recoverLedger` 按订单校正占用并展示恢复横幅；对同一单号重试只产生一条发件记录，重复调用幂等返回原 `SHIP-<单号>`。
+- **终局约束**：母样一旦裁为 `split`，任何整张领样探针都被 `ORIGINAL_SPLIT_IRREVERSIBLE` 拦截——即使两个半张都已归还，也不会把原样当整张再借；半张仍可分别再借。整张正常借出归还后则仍可再次整张借出。
+- **自检与凭证**：页面顶部「台账规则自检」实时运行 `verifyLedger`（单一原样、四角完整、角斑不重不漏、同认母样、单一占用、发件幂等、终局拦截、占用一致、审计留痕）；「导出台账凭证」下载含裁定、两边可查范围、订单、领样回执、事件簿与自检结果的 JSON。
+
+领域引擎在 `src/domain/retention.ts`（纯 TypeScript，无 Vue/DOM 依赖），工作区与持久化在 `src/core/retention.ts`、`src/core/retention-storage.ts`、`src/core/retention-export.ts`，页面与组件为 `src/pages/Retention.vue`、`src/components/CornerSheet.vue`、`CheckScopeCard.vue`、`LedgerTimeline.vue`，样式在 `src/styles/retention.css`。不变量测试见 `tests/retention.spec.ts`：
+
+```sh
+npm test
+```
+
+身份权限与前四个页面一致：录入员、复核员可操作台账，访客只读；导出凭证对访客禁用。状态存入当前站点的 `localStorage`（键 `xuzhe-72-cyanotype-strip:retention-ledger:v1`），「重置演示台账」可恢复为唯一一张未裁原样。
 
 ## 浏览器计算
 
@@ -63,11 +83,13 @@ src/                         浏览器端应用
     controls.ts              「阶调曝光反查」的参数与对比方案
     analysis.ts              用保序拟合与分段反插值选择阶调覆盖曝光档
     curve.ts                 加权保序拟合及阈值反插值
+    retention.ts             留样册状态机：裁半、并发领样、中断恢复与终局拦截
   pages/                     路由页面
     Overview.vue             「试条判读台」的示例图与当前进度
     Records.vue              「阶梯读数」的维护、检索和分组筛选
     Workbench.vue            「阶调曝光反查」的参数调整、选样与复核结果
     Handoff.vue              「印样交接」的历史、签发与凭证下载
+    Retention.vue            「留样册」方案裁定、并发领样、发件恢复与两半去向
   components/                跨页面的界面组件
     FieldInput.vue           按字段类型显示数值、文本或选项输入
     MetricsStrip.vue         显示关键指标及读数口径
@@ -77,6 +99,9 @@ src/                         浏览器端应用
     ResultPanel.vue          组织计算结论、指标、图表与逐项发现
     ScenarioPicker.vue       切换业务预设
     SectionHead.vue          统一页面标题与操作区
+    CornerSheet.vue          蓝晒四角与裁线/半张角斑的 SVG 示意图
+    CheckScopeCard.vue       整张/半张「还能查什么」范围卡
+    LedgerTimeline.vue       留样事件簿时间线
   core/                      共享数据模型与本地工作流
     types.ts                 录入记录、计算结果、快照和身份类型
     workspace.ts             项目信息、路由路径、角色权限与数字显示
@@ -85,10 +110,16 @@ src/                         浏览器端应用
     validation.ts            字段范围、选项和输入转换规则
     records.ts               记录查找、分组与选样
     exports.ts               创建和下载交接 JSON
+    retention.ts             留样台账工作区：异步受理、发件模拟与落盘广播
+    retention-storage.ts     留样台账的 localStorage 读写与结构校验
+    retention-export.ts       留样台账凭证 JSON 下载
   styles/                    界面样式
     base.css                 配色、字体、表单元素与通用样式
     layout.css               导航、页面栅格和响应式布局
     results.css              指标、分析图和复核结果的样式
+    retention.css            留样册栅格、范围卡、订单卡与事件簿样式
+tests/
+  retention.spec.ts          留样领域不变量的 node:test 用例（npm test）
 brief.json                   场景信息、页面标题、主题色与演示流程
 index.html                   Vite 应用入口文档
 package.json                 运行脚本与锁定的直接依赖

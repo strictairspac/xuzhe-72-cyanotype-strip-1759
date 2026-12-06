@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
 import { workspace } from './core/state'
+import { retentionWorkspace } from './core/retention'
 
 export const useWorkspace = defineStore('workspace', () => {
   const state = shallowRef(workspace.state())
@@ -8,4 +9,10 @@ export const useWorkspace = defineStore('workspace', () => {
   return { state }
 })
 
-export { workspace }
+export const useRetention = defineStore('retention', () => {
+  const state = shallowRef(retentionWorkspace.state())
+  retentionWorkspace.subscribe(() => { state.value = retentionWorkspace.state() })
+  return { state }
+})
+
+export { workspace, retentionWorkspace }
